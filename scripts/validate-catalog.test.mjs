@@ -221,4 +221,146 @@ test("checks the protocol numbers of an entry against its manifest", () => {
   );
   bad(catalog({ extensions: [{ ...entry, webPlatform: "1" }] }), /webPlatform must be major\.minor/);
   bad(catalog({ extensions: [{ ...entry, platform: "01.0" }] }), /platform must be major\.minor/);
+  ok(catalog({ extensions: [{ ...pinnedFor(text), platform: "1.0", webPlatform: "1.0" }] }));
+  bad(catalog({ extensions: [{ ...entry, platform: "1.0" }] }), /platform needs manifestSha256/);
+  bad(
+    catalog({
+      extensions: [
+        {
+          id: "inline-ext",
+          name: "Inline",
+          version: "1.0.0",
+          webPlatform: "1.0",
+          integrations: [
+            { artifact: "https://example.test/a.tar.gz", sha256: "a".repeat(64), id: "inline-a" },
+          ],
+        },
+      ],
+    }),
+    /webPlatform needs manifestSha256/,
+  );
+});
+
+test("rejects manifest URLs with query, fragment, credentials or excess length", () => {
+  bad(
+    catalog({ extensions: [{ ...entry, manifest: `${entry.manifest}?raw=1` }] }),
+    /manifest must not carry a query string/,
+  );
+  bad(
+    catalog({ extensions: [{ ...entry, manifest: `${entry.manifest}#v1` }] }),
+    /manifest must not carry a fragment/,
+  );
+  bad(
+    catalog({
+      extensions: [
+        {
+          ...entry,
+          manifest: "https://user:pass@github.com/you/my-extension/releases/latest/download/extension.json",
+        },
+      ],
+    }),
+    /manifest must not embed credentials/,
+  );
+  bad(
+    catalog({
+      extensions: [
+        { ...entry, manifest: "http://github.com/you/my-extension/releases/latest/download/extension.json" },
+      ],
+    }),
+    /manifest must be an https URL/,
+  );
+  bad(
+    catalog({
+      extensions: [{ ...entry, manifest: `https://example.test/${"a".repeat(2048)}` }],
+    }),
+    /at most 2048 characters/,
+  );
+  bad(catalog({ extensions: [{ ...entry, manifest: "" }] }), /manifest must be an https URL/);
+  bad(catalog({ extensions: [{ ...entry, manifest: 42 }] }), /manifest must be an https URL/);
+});
+
+test("refuses inline services whose repo or shape OpenMapX rejects", () => {
+  const inlineWith = (services) =>
+    catalog({
+      extensions: [{ id: "inline-ext", name: "Inline", version: "1.0.0", services }],
+    });
+  for (const host of ["github.com", "gitlab.com", "codeberg.org", "bitbucket.org", "git.sr.ht"]) {
+    ok(inlineWith([{ repo: `https://${host}/you/repo`, ref: "v1.0.0", service: "svc" }]));
+  }
+  for (const repo of [
+    "http://github.com/you/repo",
+    "git://github.com/you/repo.git",
+    "ssh://git@github.com/you/repo.git",
+  ]) {
+    bad(inlineWith([{ repo, service: "svc" }]), /service repo must be an https URL/);
+  }
+  bad(
+    inlineWith([{ repo: "https://github.com/you/repo?ref=main", service: "svc" }]),
+    /service repo must not carry a query string/,
+  );
+  bad(
+    inlineWith([{ repo: "https://github.com/you/repo#readme", service: "svc" }]),
+    /service repo must not carry a fragment/,
+  );
+  bad(
+    inlineWith([{ repo: "https://user:pass@github.com/you/repo", service: "svc" }]),
+    /service repo must not embed credentials/,
+  );
+  bad(
+    inlineWith([{ repo: "https://github.com:8443/you/repo", service: "svc" }]),
+    /default https port/,
+  );
+  bad(
+    inlineWith([{ repo: "https://example.test/you/repo", service: "svc" }]),
+    /repository allowlist/,
+  );
+  bad(inlineWith("not-an-array"), /services must be an array/);
+  bad(inlineWith([null]), /service must be an object/);
+  bad(
+    inlineWith([{ repo: "https://github.com/you/repo", ref: "", service: "svc" }]),
+    /invalid service ref/,
+  );
+  bad(
+    inlineWith([{ repo: "https://github.com/you/repo", optional: "yes", service: "svc" }]),
+    /service optional must be true or false/,
+  );
+});
+
+test("refuses inline integrations without sha256 or with an unusable artifact URL", () => {
+  const inlineWith = (integrations) =>
+    catalog({
+      extensions: [{ id: "inline-ext", name: "Inline", version: "1.0.0", integrations }],
+    });
+  bad(
+    inlineWith([{ artifact: "https://example.test/a.tar.gz", id: "inline-a" }]),
+    /integration sha256 must be a 64-character hex SHA-256/,
+  );
+  bad(
+    inlineWith([{ artifact: "https://example.test/a.tar.gz", sha256: "", id: "inline-a" }]),
+    /integration sha256 must be a 64-character hex SHA-256/,
+  );
+  bad(
+    inlineWith([{ artifact: "https://example.test/a.tar.gz", sha256: 123, id: "inline-a" }]),
+    /integration sha256 must be a 64-character hex SHA-256/,
+  );
+  bad(
+    inlineWith([
+      { artifact: "https://example.test/a.tar.gz?token=1", sha256: "a".repeat(64), id: "inline-a" },
+    ]),
+    /integration artifact must not carry a query string/,
+  );
+  bad(
+    inlineWith([
+      { artifact: "https://example.test/a.tar.gz#v1", sha256: "a".repeat(64), id: "inline-a" },
+    ]),
+    /integration artifact must not carry a fragment/,
+  );
+  bad(
+    inlineWith([
+      { artifact: "https://u:p@example.test/a.tar.gz", sha256: "a".repeat(64), id: "inline-a" },
+    ]),
+    /integration artifact must not embed credentials/,
+  );
+  bad(inlineWith("not-an-array"), /integrations must be an array/);
+  bad(inlineWith([null]), /integration must be an object/);
 });

@@ -17,7 +17,16 @@ const REF_RE = /^[a-zA-Z0-9._\-/]+$/;
 const COMMIT_SHA_RE = /^[a-f0-9]{40}$/;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
 const PLATFORM_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
-const MAX_CHANGELOG_LENGTH = 2048;
+const MAX_URL_LENGTH = 2048;
+const ALLOWED_GIT_HOSTS = new Set([
+  "github.com",
+  "www.github.com",
+  "gitlab.com",
+  "www.gitlab.com",
+  "codeberg.org",
+  "bitbucket.org",
+  "git.sr.ht",
+]);
 const TOP_LEVEL = ["schemaVersion", "extensions", "removed", "critical"];
 
 function isPlatformVersion(value) {
@@ -30,8 +39,8 @@ function isPlatformVersion(value) {
 
 function changelogError(value) {
   if (typeof value !== "string") return "changelog must be an https URL";
-  if (value.length > MAX_CHANGELOG_LENGTH) {
-    return `changelog must be an https URL of at most ${MAX_CHANGELOG_LENGTH} characters`;
+  if (value.length > MAX_URL_LENGTH) {
+    return `changelog must be an https URL of at most ${MAX_URL_LENGTH} characters`;
   }
   let url;
   try {
@@ -43,8 +52,40 @@ function changelogError(value) {
   if (url.username !== "" || url.password !== "") {
     return "changelog must be an https URL without credentials";
   }
-  if (url.href.length > MAX_CHANGELOG_LENGTH) {
-    return `changelog must be an https URL of at most ${MAX_CHANGELOG_LENGTH} characters`;
+  if (url.href.length > MAX_URL_LENGTH) {
+    return `changelog must be an https URL of at most ${MAX_URL_LENGTH} characters`;
+  }
+  return null;
+}
+
+function extensionLocatorError(label, value) {
+  if (typeof value !== "string") return `${label} must be an https URL`;
+  if (value.length > MAX_URL_LENGTH) {
+    return `${label} must be an https URL of at most ${MAX_URL_LENGTH} characters`;
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return `${label} must be an https URL`;
+  }
+  if (url.protocol !== "https:") return `${label} must be an https URL`;
+  if (url.username !== "" || url.password !== "") return `${label} must not embed credentials`;
+  if (url.search !== "") return `${label} must not carry a query string`;
+  if (url.hash !== "") return `${label} must not carry a fragment`;
+  return null;
+}
+
+function serviceRepoError(value) {
+  const error = extensionLocatorError("service repo", value);
+  if (error) return error;
+  const url = new URL(value);
+  const hostname = url.hostname.toLowerCase();
+  if (url.port !== "") {
+    return `service repo host "${hostname}" must use the default https port`;
+  }
+  if (!ALLOWED_GIT_HOSTS.has(hostname)) {
+    return `service repo host "${hostname}" is not in the repository allowlist`;
   }
   return null;
 }
@@ -141,16 +182,17 @@ export function validateCatalog(text) {
       const error = changelogError(e.changelog);
       if (error) errors.push(`${at}: ${error}`);
     }
-    for (const field of ["platform", "webPlatform"]) {
-      if (e[field] !== undefined && !isPlatformVersion(e[field])) {
-        errors.push(`${at}: ${field} must be major.minor`);
-      }
-    }
     // A moving manifest entry reads version and platform live from the manifest,
     // so it must not carry them. A pinned manifest entry authorizes exact manifest
     // bytes: it names their SHA-256 and the version they declare, which OpenMapX
     // needs to treat the entry as verified. Inline entries declare their version.
     const pinned = e.manifestSha256 !== undefined;
+    for (const field of ["platform", "webPlatform"]) {
+      if (e[field] !== undefined) {
+        if (!pinned) errors.push(`${at}: ${field} needs manifestSha256`);
+        if (!isPlatformVersion(e[field])) errors.push(`${at}: ${field} must be major.minor`);
+      }
+    }
     if (pinned && !e.manifest) {
       errors.push(`${at}: manifestSha256 needs a manifest URL`);
     }
@@ -180,23 +222,47 @@ export function validateCatalog(text) {
       );
     }
 
-    const services = e.services ?? [];
-    const integrations = e.integrations ?? [];
+    if (e.services !== undefined && !Array.isArray(e.services)) {
+      errors.push(`${at}: services must be an array`);
+    }
+    if (e.integrations !== undefined && !Array.isArray(e.integrations)) {
+      errors.push(`${at}: integrations must be an array`);
+    }
+    const services = Array.isArray(e.services) ? e.services : [];
+    const integrations = Array.isArray(e.integrations) ? e.integrations : [];
     const hasComponents = services.length + integrations.length > 0;
     if (!e.manifest && !hasComponents) {
       errors.push(`${at}: must declare a manifest URL or inline service/integration components`);
     }
-    if (e.manifest && !/^https:\/\//.test(e.manifest)) {
-      errors.push(`${at}: manifest must be an https URL`);
+    if (e.manifest !== undefined) {
+      const error = extensionLocatorError("manifest", e.manifest);
+      if (error) errors.push(`${at}: ${error}`);
     }
     for (const s of services) {
-      if (!/^https?:\/\/|^git:|^ssh:/.test(s.repo ?? "")) errors.push(`${at}: service repo must be a git URL`);
-      if (s.ref && !REF_RE.test(s.ref)) errors.push(`${at}: invalid service ref "${s.ref}"`);
+      if (!s || typeof s !== "object" || Array.isArray(s)) {
+        errors.push(`${at}: service must be an object`);
+        continue;
+      }
+      const repoError = serviceRepoError(s.repo);
+      if (repoError) errors.push(`${at}: ${repoError}`);
+      if (s.ref !== undefined && (typeof s.ref !== "string" || !REF_RE.test(s.ref))) {
+        errors.push(`${at}: invalid service ref "${s.ref}"`);
+      }
+      if (s.optional !== undefined && typeof s.optional !== "boolean") {
+        errors.push(`${at}: service optional must be true or false`);
+      }
       if (!isId(s.service)) errors.push(`${at}: service id "${s.service}" ${invalidId}`);
     }
     for (const ig of integrations) {
-      if (!/^https:\/\//.test(ig.artifact ?? "")) errors.push(`${at}: integration artifact must be https`);
-      if (ig.sha256 && !SHA256_RE.test(ig.sha256)) errors.push(`${at}: invalid sha256`);
+      if (!ig || typeof ig !== "object" || Array.isArray(ig)) {
+        errors.push(`${at}: integration must be an object`);
+        continue;
+      }
+      const artifactError = extensionLocatorError("integration artifact", ig.artifact);
+      if (artifactError) errors.push(`${at}: ${artifactError}`);
+      if (typeof ig.sha256 !== "string" || !SHA256_RE.test(ig.sha256)) {
+        errors.push(`${at}: integration sha256 must be a 64-character hex SHA-256`);
+      }
       if (!isId(ig.id)) errors.push(`${at}: integration id "${ig.id}" ${invalidId}`);
     }
   }
