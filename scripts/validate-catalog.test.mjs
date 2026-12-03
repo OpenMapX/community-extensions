@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { test } from "node:test";
-import { validateCatalog } from "./validate-catalog.mjs";
+import { pinnedManifestErrors, validateCatalog } from "./validate-catalog.mjs";
 
 const entry = {
   id: "my-extension",
@@ -85,4 +86,139 @@ test("applies the component id grammar and semantic versions", () => {
     /semantic version[\s\S]*service id/,
   );
   bad(catalog({ critical: [{ id: "bad-ext", maxVersion: "latest" }] }), /maxVersion/);
+});
+
+const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
+const manifestText = (services) =>
+  JSON.stringify({ id: "pinned-ext", name: "Pinned", version: "1.2.3", platform: "1.0", services });
+const pinnedFor = (text) => ({
+  id: "pinned-ext",
+  name: "Pinned",
+  version: "1.2.3",
+  manifest: "https://example.test/extension.json",
+  manifestSha256: sha(text),
+});
+
+test("accepts a pinned manifest whose services name full commits", () => {
+  const text = manifestText([
+    { repo: "https://github.com/you/pinned-ext", ref: "a".repeat(40), service: "svc" },
+  ]);
+  assert.deepEqual(pinnedManifestErrors(pinnedFor(text), text), []);
+  assert.deepEqual(
+    pinnedManifestErrors({ ...pinnedFor(text), manifestSha256: sha(text).toUpperCase() }, text),
+    [],
+  );
+});
+
+test("rejects a tag, a short hash and a missing ref", () => {
+  for (const ref of ["v1.2.3", "a".repeat(7), undefined]) {
+    const text = manifestText([
+      { repo: "https://github.com/you/pinned-ext", ...(ref ? { ref } : {}), service: "svc" },
+    ]);
+    assert.match(
+      pinnedManifestErrors(pinnedFor(text), text).join("\n"),
+      /service "svc" must pin ref to a 40-character commit/,
+    );
+  }
+  const missingRefText = manifestText([{ repo: "https://github.com/you/pinned-ext", service: "svc" }]);
+  assert.match(
+    pinnedManifestErrors(pinnedFor(missingRefText), missingRefText).join("\n"),
+    /not undefined/,
+  );
+});
+
+test("rejects bytes that differ from the pinned digest, and a different id or version", () => {
+  const text = manifestText([]);
+  assert.match(
+    pinnedManifestErrors({ ...pinnedFor(text), manifestSha256: "c".repeat(64) }, text).join("\n"),
+    /do not match manifestSha256/,
+  );
+  assert.match(
+    pinnedManifestErrors({ ...pinnedFor(text), id: "other" }, text).join("\n"),
+    /manifest id "pinned-ext" does not match/,
+  );
+  assert.match(
+    pinnedManifestErrors({ ...pinnedFor(text), version: "1.2.4" }, text).join("\n"),
+    /manifest version "1.2.3" does not match/,
+  );
+  assert.deepEqual(
+    pinnedManifestErrors({ ...pinnedFor("[]"), manifestSha256: sha("[]") }, "[]"),
+    ["manifest is not a JSON object"],
+  );
+  const badJson = "{not json";
+  assert.deepEqual(
+    pinnedManifestErrors({ ...pinnedFor(badJson), manifestSha256: "c".repeat(64) }, badJson),
+    [
+      `manifest bytes do not match manifestSha256 (got ${sha(badJson)})`,
+      "manifest is not a JSON object",
+    ],
+  );
+});
+
+test("allows one stable and one pre-release entry for an id, and no more", () => {
+  const stable = {
+    id: "pinned-ext",
+    name: "Pinned",
+    version: "1.2.3",
+    manifest: "https://github.com/you/pinned-ext/releases/download/v1.2.3/extension.json",
+    manifestSha256: "c".repeat(64),
+  };
+  const pre = {
+    ...stable,
+    version: "1.3.0-rc.1",
+    manifest: stable.manifest.replace("v1.2.3", "v1.3.0-rc.1"),
+    prerelease: true,
+  };
+  ok(catalog({ extensions: [stable, pre] }));
+  bad(catalog({ extensions: [stable, stable] }), /duplicate stable entry/);
+  bad(catalog({ extensions: [pre, pre] }), /duplicate pre-release entry/);
+  bad(catalog({ extensions: [{ ...pre, prerelease: "yes" }] }), /prerelease must be true or false/);
+});
+
+test("accepts an https changelog link only", () => {
+  ok(
+    catalog({
+      extensions: [{ ...entry, changelog: "https://github.com/you/my-extension/releases" }],
+    }),
+  );
+  ok(
+    catalog({
+      extensions: [
+        { ...entry, changelog: "https://github.com/you/my-extension/releases?page=1#v1.0.0" },
+      ],
+    }),
+  );
+  bad(
+    catalog({ extensions: [{ ...entry, changelog: "http://example.test/changes" }] }),
+    /changelog must be an https URL/,
+  );
+  bad(
+    catalog({ extensions: [{ ...entry, changelog: "https://user:pass@example.test/changes" }] }),
+    /changelog must be an https URL/,
+  );
+});
+
+test("checks the protocol numbers of an entry against its manifest", () => {
+  const text = JSON.stringify({
+    id: "pinned-ext",
+    name: "Pinned",
+    version: "1.2.3",
+    platform: "1.0",
+    webPlatform: "1.0",
+    services: [],
+  });
+  assert.deepEqual(
+    pinnedManifestErrors({ ...pinnedFor(text), platform: "1.0", webPlatform: "1.0" }, text),
+    [],
+  );
+  assert.match(
+    pinnedManifestErrors({ ...pinnedFor(text), platform: "2.0" }, text).join("\n"),
+    /manifest platform "1.0" does not match the entry/,
+  );
+  assert.match(
+    pinnedManifestErrors({ ...pinnedFor(text), webPlatform: "2.0" }, text).join("\n"),
+    /manifest webPlatform "1.0" does not match the entry/,
+  );
+  bad(catalog({ extensions: [{ ...entry, webPlatform: "1" }] }), /webPlatform must be major\.minor/);
+  bad(catalog({ extensions: [{ ...entry, platform: "01.0" }] }), /platform must be major\.minor/);
 });

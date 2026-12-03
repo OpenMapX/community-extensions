@@ -2,6 +2,7 @@
 // Inclusion gate: validate catalog.json structure before merge. Self-contained
 // (no deps) so it runs on a bare Node. Exits non-zero with a clear message on
 // the first batch of errors.
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
@@ -13,8 +14,85 @@ import {
 } from "./validate-revocations.mjs";
 
 const REF_RE = /^[a-zA-Z0-9._\-/]+$/;
+const COMMIT_SHA_RE = /^[a-f0-9]{40}$/;
 const SHA256_RE = /^[a-f0-9]{64}$/i;
+const PLATFORM_VERSION_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
+const MAX_CHANGELOG_LENGTH = 2048;
 const TOP_LEVEL = ["schemaVersion", "extensions", "removed", "critical"];
+
+function isPlatformVersion(value) {
+  return (
+    typeof value === "string" &&
+    PLATFORM_VERSION_RE.test(value) &&
+    value.split(".").map(Number).every(Number.isSafeInteger)
+  );
+}
+
+function changelogError(value) {
+  if (typeof value !== "string") return "changelog must be an https URL";
+  if (value.length > MAX_CHANGELOG_LENGTH) {
+    return `changelog must be an https URL of at most ${MAX_CHANGELOG_LENGTH} characters`;
+  }
+  let url;
+  try {
+    url = new URL(value);
+  } catch {
+    return "changelog must be an https URL";
+  }
+  if (url.protocol !== "https:") return "changelog must be an https URL";
+  if (url.username !== "" || url.password !== "") {
+    return "changelog must be an https URL without credentials";
+  }
+  if (url.href.length > MAX_CHANGELOG_LENGTH) {
+    return `changelog must be an https URL of at most ${MAX_CHANGELOG_LENGTH} characters`;
+  }
+  return null;
+}
+
+/** Errors for one pinned entry, given the exact text its manifest URL served. Pure; no network. */
+export function pinnedManifestErrors(entry, manifestText) {
+  const errors = [];
+  const got = createHash("sha256").update(manifestText, "utf8").digest("hex");
+  if (typeof entry.manifestSha256 !== "string" || got !== entry.manifestSha256.toLowerCase()) {
+    errors.push(`manifest bytes do not match manifestSha256 (got ${got})`);
+  }
+  let manifest;
+  try {
+    manifest = JSON.parse(manifestText);
+  } catch {
+    errors.push("manifest is not a JSON object");
+    return errors;
+  }
+  if (typeof manifest !== "object" || manifest === null || Array.isArray(manifest)) {
+    errors.push("manifest is not a JSON object");
+    return errors;
+  }
+  if (manifest.id !== entry.id) {
+    errors.push(`manifest id "${manifest.id}" does not match the entry`);
+  }
+  if (manifest.version !== entry.version) {
+    errors.push(`manifest version "${manifest.version}" does not match the entry`);
+  }
+  if (manifest.services !== undefined && !Array.isArray(manifest.services)) {
+    errors.push("manifest services must be an array");
+  } else {
+    for (const service of manifest.services ?? []) {
+      if (!service || typeof service !== "object" || Array.isArray(service)) continue;
+      if (typeof service.ref !== "string" || !COMMIT_SHA_RE.test(service.ref)) {
+        const ref = service.ref === undefined ? "undefined" : `"${service.ref}"`;
+        errors.push(
+          `service "${service.service}" must pin ref to a 40-character commit, not ${ref}`,
+        );
+      }
+    }
+  }
+  for (const field of ["platform", "webPlatform"]) {
+    if (entry[field] !== undefined && manifest[field] !== entry[field]) {
+      errors.push(`manifest ${field} "${manifest[field]}" does not match the entry`);
+    }
+  }
+  return errors;
+}
 
 export function validateCatalog(text) {
   let doc;
@@ -48,9 +126,26 @@ export function validateCatalog(text) {
       continue;
     }
     if (!isId(e.id)) errors.push(`${at}: id ${invalidId}`);
-    if (seen.has(e.id)) errors.push(`${at}: duplicate id`);
-    seen.add(e.id);
+    if (e.prerelease !== undefined && typeof e.prerelease !== "boolean") {
+      errors.push(`${at}: prerelease must be true or false`);
+    } else {
+      const prerelease = e.prerelease === true;
+      const slot = `${prerelease ? "prerelease" : "stable"}:${e.id}`;
+      if (seen.has(slot)) {
+        errors.push(`${at}: duplicate ${prerelease ? "pre-release" : "stable"} entry`);
+      }
+      seen.add(slot);
+    }
     if (!e.name) errors.push(`${at}: name is required`);
+    if (e.changelog !== undefined) {
+      const error = changelogError(e.changelog);
+      if (error) errors.push(`${at}: ${error}`);
+    }
+    for (const field of ["platform", "webPlatform"]) {
+      if (e[field] !== undefined && !isPlatformVersion(e[field])) {
+        errors.push(`${at}: ${field} must be major.minor`);
+      }
+    }
     // A moving manifest entry reads version and platform live from the manifest,
     // so it must not carry them. A pinned manifest entry authorizes exact manifest
     // bytes: it names their SHA-256 and the version they declare, which OpenMapX
