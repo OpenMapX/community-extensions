@@ -428,3 +428,41 @@ test("refuses inline integrations without sha256 or with an unusable artifact UR
   bad(inlineWith("not-an-array"), /integrations must be an array/);
   bad(inlineWith([null]), /integration must be an object/);
 });
+
+test("accepts the README pinned entry and manifest example pair", () => {
+  const readmeManifest = `${JSON.stringify(
+    {
+      id: "my-extension",
+      name: "My Extension",
+      version: "1.2.3",
+      platform: "1.0",
+      services: [
+        {
+          repo: "https://github.com/you/my-extension",
+          ref: "0123456789abcdef0123456789abcdef01234567",
+          service: "my-service",
+        },
+      ],
+    },
+    null,
+    2,
+  )}\n`;
+  const readmeEntry = {
+    id: "my-extension",
+    name: "My Extension",
+    summary: "One line for the card.",
+    description: "A paragraph for the detail view.",
+    author: "You",
+    homepage: "https://github.com/you/my-extension",
+    changelog: "https://github.com/you/my-extension/releases/tag/v1.2.3",
+    categories: ["data-source"],
+    tags: ["example"],
+    featured: false,
+    version: "1.2.3",
+    platform: "1.0",
+    manifest: "https://github.com/you/my-extension/releases/download/v1.2.3/extension.json",
+    manifestSha256: sha(readmeManifest),
+  };
+  ok(catalog({ extensions: [readmeEntry] }));
+  assert.deepEqual(pinnedManifestErrors(readmeEntry, readmeManifest), []);
+});

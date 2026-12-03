@@ -14,12 +14,11 @@ moving-manifest or inline entry is listed with **`community`** trust.
 
 By default, an OpenMapX instance reads `catalog.json` from this repository's `main` branch
 (`https://raw.githubusercontent.com/openmapx/community-extensions/main/catalog.json`), so a merge
-to `main` decides what instances show as `verified` as soon as GitHub serves the file. An instance
-can instead be set (`extensions.catalogSource`) to read `catalog.json` at the commit recorded in
-its OpenMapX release, and falls back to that pinned commit when `main` cannot be reached or serves
-a document the instance cannot use. The revocation feed (`revocations.json`) is read from `main`
-as well, in both catalog source modes. Because instances read `main` directly, `main` is protected
-and every change is reviewed.
+to `main` decides what instances show as `verified` at their next catalog read (up to 24 hours
+later, or on refresh). An instance can instead be set (`extensions.catalogSource`) to read
+`catalog.json` at the commit recorded in its OpenMapX release, and falls back to that pinned commit
+when `main` cannot be reached or serves a document the instance cannot use. The revocation feed
+(`revocations.json`) is read from `main` as well, in both catalog source modes.
 
 Operators can also add their own catalog sources in **Admin → Extensions → Sources**; entries from
 custom sources always appear with `community` trust.
@@ -47,19 +46,20 @@ Optional fields shared across entry forms:
 - `prerelease`: boolean. Set `"prerelease": true` on a separate entry for the same `id` to offer a
   pre-release alongside the stable entry. An `id` may appear at most once as a stable entry and
   once with `"prerelease": true`. OpenMapX shows a pre-release entry only where the administrator
-  turns on pre-releases for that extension.
+  turns on pre-releases for that extension and its version is higher than the stable entry's; an
+  extension with only a pre-release entry is not listed without that opt-in.
 - `changelog`: an `https://` URL (without credentials) pointing to release notes.
-- `platform` and `webPlatform`: `major.minor` protocol versions (for example `"1.0"`). On a pinned
-  entry, OpenMapX reads them to mark an entry incompatible before fetching its manifest, and they
-  must match what the manifest declares.
 
 ### Pinned manifest (verified trust)
 
 Point `manifest` at a release tag URL (not `releases/latest`), and add the `version` that manifest
-declares and the SHA-256 of its exact bytes in `manifestSha256`. OpenMapX refuses a manifest whose
-bytes, `id`, or `version` differ, and requires the manifest to pin every service `ref` to a full
-40-character commit SHA and every integration artifact to a `sha256`. Only a pinned entry in this
-default catalog is installed with `verified` trust. Each release needs a catalog PR:
+declares and the SHA-256 of its exact bytes in `manifestSha256`. Optional `platform` and
+`webPlatform` fields (`major.minor`, for example `"1.0"`) apply to pinned entries only: OpenMapX
+reads them to mark an entry incompatible before fetching its manifest, and they must match what the
+manifest declares. OpenMapX refuses a manifest whose bytes, `id`, or `version` differ, and requires
+the manifest to pin every service `ref` to a full 40-character commit SHA and every integration
+artifact to a `sha256`. Only a pinned entry in this default catalog is installed with `verified`
+trust. Each release needs a catalog PR:
 
 ```jsonc
 {
@@ -75,7 +75,6 @@ default catalog is installed with `verified` trust. Each release needs a catalog
   "featured": false,
   "version": "1.2.3",
   "platform": "1.0",
-  "webPlatform": "1.0",
   "manifest": "https://github.com/you/my-extension/releases/download/v1.2.3/extension.json",
   "manifestSha256": "<64-character hex sha256 of the extension.json bytes>"
 }
@@ -159,10 +158,11 @@ for the authoritative schema.
 3. CI validates the structure of `catalog.json` and `revocations.json`
    (`scripts/validate-catalog.mjs` and `scripts/validate-revocations.mjs`); manifests and
    integration archives are not downloaded. A maintainer checks each pinned entry's manifest (its
-   SHA-256, `id`, `version`, and 40-character service commit pins), confirms ownership, and merges.
+   SHA-256, `id`, `version`, `platform`/`webPlatform`, and 40-character service commit pins),
+   confirms ownership, and merges.
 
-Once merged to `main`, a pinned entry is `verified` for instances reading the latest catalog as
-soon as GitHub serves the file.
+Once merged to `main`, a pinned entry is `verified` for instances reading the latest catalog at
+their next catalog read (up to 24 hours later, or on refresh).
 
 ## Revocations
 
