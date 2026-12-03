@@ -111,7 +111,7 @@ test("accepts a pinned manifest whose services name full commits", () => {
 });
 
 test("rejects a tag, a short hash and a missing ref", () => {
-  for (const ref of ["v1.2.3", "a".repeat(7), undefined]) {
+  for (const ref of ["v1.2.3", "a".repeat(7), "A".repeat(40), "a".repeat(41), undefined]) {
     const text = manifestText([
       { repo: "https://github.com/you/pinned-ext", ...(ref ? { ref } : {}), service: "svc" },
     ]);
@@ -120,6 +120,19 @@ test("rejects a tag, a short hash and a missing ref", () => {
       /service "svc" must pin ref to a 40-character commit/,
     );
   }
+  const secondUnpinned = manifestText([
+    { repo: "https://github.com/you/pinned-ext", ref: "a".repeat(40), service: "svc-one" },
+    { repo: "https://github.com/you/pinned-ext", ref: "v1.2.3", service: "svc-two" },
+  ]);
+  assert.match(
+    pinnedManifestErrors(pinnedFor(secondUnpinned), secondUnpinned).join("\n"),
+    /service "svc-two" must pin ref to a 40-character commit/,
+  );
+  const nonArrayServices = manifestText("not-an-array");
+  assert.match(
+    pinnedManifestErrors(pinnedFor(nonArrayServices), nonArrayServices).join("\n"),
+    /manifest services must be an array/,
+  );
   const missingRefText = manifestText([{ repo: "https://github.com/you/pinned-ext", service: "svc" }]);
   assert.match(
     pinnedManifestErrors(pinnedFor(missingRefText), missingRefText).join("\n"),
@@ -145,6 +158,10 @@ test("rejects bytes that differ from the pinned digest, and a different id or ve
     pinnedManifestErrors({ ...pinnedFor("[]"), manifestSha256: sha("[]") }, "[]"),
     ["manifest is not a JSON object"],
   );
+  assert.deepEqual(
+    pinnedManifestErrors({ ...pinnedFor("null"), manifestSha256: sha("null") }, "null"),
+    ["manifest is not a JSON object"],
+  );
   const badJson = "{not json";
   assert.deepEqual(
     pinnedManifestErrors({ ...pinnedFor(badJson), manifestSha256: "c".repeat(64) }, badJson),
@@ -153,6 +170,33 @@ test("rejects bytes that differ from the pinned digest, and a different id or ve
       "manifest is not a JSON object",
     ],
   );
+});
+
+test("hashes the exact UTF-8 manifest text without trimming or re-serialising", () => {
+  const text = `${JSON.stringify(
+    {
+      id: "pinned-ext",
+      name: "Straße",
+      version: "1.2.3",
+      platform: "1.0",
+      services: [],
+    },
+    null,
+    2,
+  )}\n`;
+  const trimmedSha = sha(text.trim());
+  const compactSha = sha(JSON.stringify(JSON.parse(text)));
+  const latin1Sha = createHash("sha256").update(text, "latin1").digest("hex");
+  assert.notEqual(sha(text), trimmedSha);
+  assert.notEqual(sha(text), compactSha);
+  assert.notEqual(sha(text), latin1Sha);
+  assert.deepEqual(pinnedManifestErrors(pinnedFor(text), text), []);
+  for (const wrongDigest of [trimmedSha, compactSha, latin1Sha]) {
+    assert.match(
+      pinnedManifestErrors({ ...pinnedFor(text), manifestSha256: wrongDigest }, text).join("\n"),
+      /do not match manifestSha256/,
+    );
+  }
 });
 
 test("allows one stable and one pre-release entry for an id, and no more", () => {
@@ -196,6 +240,18 @@ test("accepts an https changelog link only", () => {
     catalog({ extensions: [{ ...entry, changelog: "https://user:pass@example.test/changes" }] }),
     /changelog must be an https URL/,
   );
+  bad(
+    catalog({ extensions: [{ ...entry, changelog: 123 }] }),
+    /changelog must be an https URL/,
+  );
+  bad(
+    catalog({ extensions: [{ ...entry, changelog: `https://example.test/${"a".repeat(2048)}` }] }),
+    /at most 2048 characters/,
+  );
+  bad(
+    catalog({ extensions: [{ ...entry, changelog: `https://example.test/${"é".repeat(700)}` }] }),
+    /at most 2048 characters/,
+  );
 });
 
 test("checks the protocol numbers of an entry against its manifest", () => {
@@ -221,6 +277,14 @@ test("checks the protocol numbers of an entry against its manifest", () => {
   );
   bad(catalog({ extensions: [{ ...entry, webPlatform: "1" }] }), /webPlatform must be major\.minor/);
   bad(catalog({ extensions: [{ ...entry, platform: "01.0" }] }), /platform must be major\.minor/);
+  bad(
+    catalog({ extensions: [{ ...pinnedFor(text), platform: "9007199254740992.0" }] }),
+    /platform must be major\.minor/,
+  );
+  bad(
+    catalog({ extensions: [{ ...pinnedFor(text), platform: 1 }] }),
+    /platform must be major\.minor/,
+  );
   ok(catalog({ extensions: [{ ...pinnedFor(text), platform: "1.0", webPlatform: "1.0" }] }));
   bad(catalog({ extensions: [{ ...entry, platform: "1.0" }] }), /platform needs manifestSha256/);
   bad(
