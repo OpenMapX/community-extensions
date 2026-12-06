@@ -156,10 +156,10 @@ for the authoritative schema.
    integration archive, and `openmapx-ext bundle` emits `extension.json`.
 2. Open a pull request adding your entry to `catalog.json`.
 3. CI validates the structure of `catalog.json` and `revocations.json`
-   (`scripts/validate-catalog.mjs` and `scripts/validate-revocations.mjs`); manifests and
-   integration archives are not downloaded. A maintainer checks each pinned entry's manifest (its
-   SHA-256, `id`, `version`, `platform`/`webPlatform`, and 40-character service commit pins),
-   confirms ownership, and merges.
+   (`scripts/validate-catalog.mjs` and `scripts/validate-revocations.mjs`) and, for each pinned
+   entry, downloads the manifest (`scripts/verify-pinned-manifests.mjs`) and compares its SHA-256,
+   `id`, `version`, `platform`/`webPlatform`, and 40-character service commit pins; integration
+   archives are not downloaded. A maintainer confirms ownership and merges.
 
 Once merged to `main`, a pinned entry is `verified` for instances reading the latest catalog at
 their next catalog read (up to 24 hours later, or on refresh).
