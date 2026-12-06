@@ -3,17 +3,17 @@
   "extensions": [
     {
       "id": "openconditions",
-      "name": "OpenConditions — Road & Traffic Conditions",
-      "summary": "Live road & traffic conditions overlay (DATEX II / Open511 / WZDx) plus closure-aware routing.",
-      "description": "Ingests live road and traffic conditions as data from 30+ public feeds (DATEX II, OpenLR, Open511, WZDx) into PostGIS, renders them as a map overlay, and feeds Valhalla road-closure avoidance. Ships the ingestion service; the road-conditions overlay is built into OpenMapX.",
+      "name": "OpenConditions: Road & Traffic Conditions",
+      "summary": "Road and traffic conditions, fuel, parking, charging, cameras, hazards and crowd reports from public feeds, with closure-aware routing.",
+      "description": "Ingests road and traffic conditions from public feeds (DATEX II, OpenLR, Open511, WZDx and others) into PostGIS. Ships the ingest and contributions services, optional heavy-feed and federation services, and the two integrations that serve OpenMapX's road-conditions, fuel, parking, charging, camera, message-sign, road-weather, service-vehicle, border-crossing and hazard providers, live traffic for routing, and crowd reporting on the map.",
       "author": "OpenConditions Contributors",
       "homepage": "https://github.com/OpenConditions/openconditions",
       "categories": ["road-conditions", "data-source", "map-overlay"],
-      "tags": ["traffic", "datex2", "open511", "wzdx", "incidents"],
+      "tags": ["traffic", "datex2", "open511", "wzdx", "incidents", "crowd-reports"],
       "featured": true,
-      "version": "0.8.2",
-      "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.8.2/extension.json",
-      "manifestSha256": "8ac2ea796900c55fbb039e70b89d68c2fa5676b3c51ece0c4d48ea34e75e3f31"
+      "version": "0.9.0",
+      "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.9.0/extension.json",
+      "manifestSha256": "653faac39895d81e9a2c1292a3a87daf9771c223ee48dc8447deb0e502645c28"
     }
   ],
   "removed": [],
