@@ -12,8 +12,10 @@ jobs:
         with:
           node-version: 24
       - name: Test the validators
-        run: node --test scripts/validate-catalog.test.mjs scripts/validate-revocations.test.mjs
+        run: node --test scripts/validate-catalog.test.mjs scripts/validate-revocations.test.mjs scripts/verify-pinned-manifests.test.mjs
       - name: Validate catalog.json
         run: node scripts/validate-catalog.mjs catalog.json
       - name: Validate revocations.json
         run: node scripts/validate-revocations.mjs revocations.json
+      - name: Fetch and compare pinned manifests
+        run: node scripts/verify-pinned-manifests.mjs catalog.json
