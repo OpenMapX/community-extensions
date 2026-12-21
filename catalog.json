@@ -11,9 +11,9 @@
       "categories": ["road-conditions", "data-source", "map-overlay"],
       "tags": ["traffic", "datex2", "open511", "wzdx", "incidents", "crowd-reports"],
       "featured": true,
-      "version": "0.11.0",
-      "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.11.0/extension.json",
-      "manifestSha256": "a738f40e20ca373561bac1a6d92bbfea0bc6492203643e4a9978d86c67a0ee4a"
+      "version": "0.12.0",
+      "manifest": "https://github.com/OpenConditions/openconditions/releases/download/v0.12.0/extension.json",
+      "manifestSha256": "d0c5009ad5b1723bd1da53b5d7ab6c1821eb65fa624c6bc94365d18ce7e70bb9"
     }
   ],
   "removed": [],
