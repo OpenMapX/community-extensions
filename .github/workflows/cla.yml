@@ -1,0 +1,41 @@
+name: CLA Assistant
+
+on:
+  issue_comment:
+    types: [created]
+  pull_request_target: # zizmor: ignore[dangerous-triggers] trusted base workflow, never checks out PR code
+    types: [opened, reopened, synchronize, closed]
+
+permissions:
+  contents: read
+
+jobs:
+  cla:
+    # The assistant locks closed PRs. Keep unmerged submissions open for discussion.
+    if: >-
+      (github.event_name == 'pull_request_target' &&
+       (github.event.action != 'closed' || github.event.pull_request.merged)) ||
+      (github.event.issue.pull_request &&
+       (github.event.comment.body == 'recheck' ||
+        github.event.comment.body == 'I have read and agree to the OpenMapX Community Extensions CLA v1 (53710743acdc).'))
+    name: check / record signature
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # The assistant writes this repo's ledger, comments on PRs and retries its own failed check.
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - name: CLA Assistant
+        uses: OpenMapX/cla-assistant-action@3e864d0e9c7ec7a7fc4eb36e78ff857b1db7978c # v2.6.1-node24
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          # Use a new archive, signature path and statement for every change in terms.
+          path-to-document: https://github.com/OpenMapX/community-extensions/blob/a243efa61e356d48f105999e867411855cad9323/agreements/v1.md
+          path-to-signatures: signatures/cla/v1-53710743acdcf9ec5dc698f8e081142cfde2eb58cbb73c3364f6e8c89ee64238.json
+          branch: cla-signatures
+          custom-pr-sign-comment: I have read and agree to the OpenMapX Community Extensions CLA v1 (53710743acdc).
+          custom-allsigned-prcomment: "OpenMapX Community Extensions CLA v1 check passed."
+          allowlist: Medformatik,dependabot[bot],renovate[bot],web-flow,*[bot]
