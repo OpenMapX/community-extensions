@@ -23,6 +23,10 @@ when `main` cannot be reached or serves a document the instance cannot use. The 
 Operators can also add their own catalog sources in **Admin → Extensions → Sources**; entries from
 custom sources always appear with `community` trust.
 
+## Contributing and licensing
+
+Read the [contributor guide](CONTRIBUTING.md) and [catalog CLA](CLA.md) before submitting a listing. Report suspected security issues [privately](SECURITY.md). Original catalog and revocation metadata use CC0-1.0. The validators and documentation use Apache-2.0. [Licensing details](LICENSING.md) explain what stays under upstream terms.
+
 ## Catalog format
 
 `catalog.json` is an object:
@@ -168,8 +172,7 @@ their next catalog read (up to 24 hours later, or on refresh).
 
 `revocations.json` is a deny-only feed that OpenMapX instances fetch from `main`
 (`https://raw.githubusercontent.com/openmapx/community-extensions/main/revocations.json`). It can
-block installs and disable installed copies, but can never add an extension, change a manifest,
-raise trust, uninstall anything, or delete data.
+block new operations and warn operators. It cannot stop running copies, add an extension, change a manifest, raise trust, uninstall anything or delete data.
 
 ```json
 {
@@ -179,19 +182,12 @@ raise trust, uninstall anything, or delete data.
 }
 ```
 
-Only `revocations.json` acts on installed copies; the `removed` and `critical` lists inside
-`catalog.json` stop installs and updates only.
+A complete valid feed replaces the previous one. Omitting a denial lifts that feed entry. Check both this file and the catalog for restrictions before lifting an advisory.
 
-- `removed` withdraws an extension from installs and updates and raises a notice on installed
-  copies (the extension keeps running).
-- `critical` blocks installs and updates and disables installed copies covered by it, unless the
-  administrator turned remote disable off (`extensions.remoteDisable`). An administrator can
-  re-enable a disabled copy by acknowledging the advisory, or update to a fixed version above
-  `maxVersion`. `maxVersion`, a semantic version, names the newest affected version; an entry
-  without `maxVersion` covers every version.
-- **Editing an entry's `reason` or `maxVersion` makes it a new advisory**, so instances that
-  acknowledged the old one disable the extension again. Change them only on purpose.
-- Lift a revocation by deleting its entry.
+- `removed` blocks installs and updates and warns operators. Withdrawal alone does not block enabling.
+- `critical` blocks installing, updating to or enabling the affected versions. Set `maxVersion` to the newest affected version, inclusive. Omit it to cover every version, for example when a publisher can no longer be trusted. There is no acknowledgement override.
+
+**Running copies keep running until the operator acts.** On the host, run `openmapx ext disable <id>` or update to a safe version. Verify that services stopped and affected code unloaded. See [OpenMapX's operator guide](https://github.com/OpenMapX/openmapx/blob/main/docs/docs/administration/community-extensions.md#revocations-and-installed-extensions).
 
 Format and validation rules:
 

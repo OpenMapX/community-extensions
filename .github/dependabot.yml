@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/Berlin
+    rebase-strategy: disabled
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+    groups:
+      actions:
+        update-types: [minor, patch]
+    # Review this fork manually. The upstream v2.6.1 tag uses an older Node runtime.
+    ignore:
+      - dependency-name: "OpenMapX/cla-assistant-action"
